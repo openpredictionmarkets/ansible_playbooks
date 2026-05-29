@@ -31,4 +31,4 @@ jobs:
           PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
           ANSIBLE_HOST_KEY_CHECKING: False
         run: |
-          ansible-playbook -i inventory/production.yml playbooks/deploy_production.yml --private-key private_key.pem -u '${{ secrets.PRODUCTION_USER }}' --extra-vars "PRODUCTION_HOST='${{ secrets.PRODUCTION_HOST }}' PRODUCTION_PORT='${{ secrets.PRODUCTION_PORT }}' PRODUCTION_DOMAIN='${{ secrets.PRODUCTION_DOMAIN }}' PRODUCTION_EMAIL='${{ secrets.PRODUCTION_EMAIL }}' ansible_become_pass='${{ secrets.PRODUCTION_PASSWORD }}'"
+          ansible-playbook -i inventory/production.yml playbooks/deploy_production.yml --private-key private_key.pem -u '${{ secrets.PRODUCTION_USER }}' --extra-vars "PRODUCTION_HOST='${{ secrets.PRODUCTION_HOST }}' PRODUCTION_PORT='${{ secrets.PRODUCTION_PORT }}' PRODUCTION_DOMAIN='${{ secrets.PRODUCTION_DOMAIN }}' PRODUCTION_EMAIL='${{ secrets.PRODUCTION_EMAIL }}' PRODUCTION_RATE_LIMIT_PROFILE='${{ secrets.PRODUCTION_RATE_LIMIT_PROFILE }}' ansible_become_pass='${{ secrets.PRODUCTION_PASSWORD }}'"
