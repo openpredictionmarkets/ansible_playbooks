@@ -4,7 +4,8 @@
   become: true
   vars:
     db_pass: "{{ lookup('password', '/dev/null length=20 chars=ascii_letters') }}"
-    production_rate_limit_profile: "{{ PRODUCTION_RATE_LIMIT_PROFILE | default('secure-default', true) }}"
+    production_rate_limit_env_file: "{{ PRODUCTION_RATE_LIMIT_ENV_FILE | default('/opt/socialpredict/deploy/env/.env.mo', true) }}"
+    production_rate_limit_fallback_profile: "{{ PRODUCTION_RATE_LIMIT_PROFILE | default('secure-default', true) }}"
 
   tasks:
     - name: Check if .env file exists
@@ -46,10 +47,18 @@
         version: main
 
     - name: Initialize Application
-      ansible.builtin.command:
-        cmd: /opt/socialpredict/SocialPredict install -e production -d {{ PRODUCTION_DOMAIN }} -m {{ PRODUCTION_EMAIL }}
-      environment:
-        RATE_LIMIT_PROFILE: "{{ production_rate_limit_profile }}"
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          if [ -f {{ production_rate_limit_env_file | quote }} ]; then
+            set -a
+            . {{ production_rate_limit_env_file | quote }}
+            set +a
+          else
+            export RATE_LIMIT_PROFILE={{ production_rate_limit_fallback_profile | quote }}
+          fi
+          /opt/socialpredict/SocialPredict install -e production -d {{ PRODUCTION_DOMAIN | quote }} -m {{ PRODUCTION_EMAIL | quote }}
+        executable: /bin/bash
       register: init_app
       async: 3600
       poll: 15
