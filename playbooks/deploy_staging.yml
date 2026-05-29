@@ -4,6 +4,7 @@
   become: true
   vars:
     db_pass: "{{ lookup('password', '/dev/null length=20 chars=ascii_letters') }}"
+    staging_rate_limit_profile: "{{ STAGING_RATE_LIMIT_PROFILE | default('small-droplet-staging', true) }}"
 
   tasks:
     - name: Check if .env file exists
@@ -45,6 +46,8 @@
     - name: Initialize Application
       ansible.builtin.command:
         cmd: /opt/socialpredict/SocialPredict install -e production -d {{ STAGING_DOMAIN }} -m {{ STAGING_EMAIL }}
+      environment:
+        RATE_LIMIT_PROFILE: "{{ staging_rate_limit_profile }}"
       register: init_app
       async: 3600
       poll: 15
