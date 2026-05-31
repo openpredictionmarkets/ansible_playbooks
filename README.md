@@ -30,3 +30,64 @@ falls back to `STAGING_RATE_LIMIT_PROFILE` or `PRODUCTION_RATE_LIMIT_PROFILE`.
 
 This keeps staging ready for temporary single-source load-test measurement while
 keeping production/model-office conservative on a per-client basis by default.
+
+## Temporary Load-Test Deploys
+
+The `Deploy to Temporary Load-Test Host with Ansible` workflow deploys
+SocialPredict to an ephemeral host, usually a raw-IP DigitalOcean Droplet used
+for a short capacity-test window.
+
+Required GitHub secrets:
+
+```text
+LOADTEST_PRIVATE_KEY
+LOADTEST_USER
+LOADTEST_HOST
+LOADTEST_PORT
+```
+
+Optional GitHub secrets:
+
+```text
+LOADTEST_DOMAIN_OR_IP
+LOADTEST_EMAIL
+LOADTEST_PASSWORD
+LOADTEST_RATE_LIMIT_ENV_FILE
+LOADTEST_RATE_LIMIT_PROFILE
+```
+
+Defaults:
+
+- `LOADTEST_DOMAIN_OR_IP` falls back to `LOADTEST_HOST`.
+- `tls_mode` is supplied by workflow input and defaults to `http`.
+- `LOADTEST_RATE_LIMIT_PROFILE` falls back to `loadtest`.
+- `socialpredict_ref` is supplied by workflow input and defaults to `main`.
+
+For a raw-IP temporary Droplet, run the workflow manually with:
+
+```text
+socialpredict_ref: main
+tls_mode: http
+domain_or_ip: <temporary droplet public IPv4>
+```
+
+To test an unmerged SocialPredict branch, set `socialpredict_ref` to that branch
+name. For example, while testing the temporary HTTP install support before it is
+merged:
+
+```text
+socialpredict_ref: feat/temp-loadtest-http-install
+tls_mode: http
+domain_or_ip: <temporary droplet public IPv4>
+```
+
+The playbook intentionally keeps `APP_ENV=production` and invokes the new
+SocialPredict install shape:
+
+```bash
+./SocialPredict install -e production -d "$LOADTEST_DOMAIN_OR_IP" -r loadtest --tls-mode http
+./SocialPredict up
+```
+
+Use `tls_mode: https` only when the temporary host has a real DNS name and
+`LOADTEST_EMAIL` is configured for Let's Encrypt.

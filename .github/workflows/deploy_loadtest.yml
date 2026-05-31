@@ -1,0 +1,84 @@
+name: Deploy to Temporary Load-Test Host with Ansible
+
+on:
+  workflow_dispatch:
+    inputs:
+      socialpredict_ref:
+        description: "SocialPredict branch, tag, or SHA to deploy"
+        required: false
+        default: "main"
+      tls_mode:
+        description: "Public edge mode: http for raw IP, https for DNS"
+        required: false
+        default: "http"
+      domain_or_ip:
+        description: "Optional domain/IP override; defaults to LOADTEST_DOMAIN_OR_IP secret or LOADTEST_HOST"
+        required: false
+        default: ""
+  repository_dispatch:
+    types: [deploy-to-loadtest]
+
+jobs:
+  deploy:
+    name: Deploy Ansible Playbook
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up SSH
+        run: |
+          echo "${{ secrets.LOADTEST_PRIVATE_KEY }}" > private_key.pem
+          chmod 600 private_key.pem
+
+      - name: Install Ansible
+        shell: bash
+        run: |
+          sudo apt update
+          sudo apt install software-properties-common
+          sudo add-apt-repository --yes --update ppa:ansible/ansible
+          sudo apt install -y ansible
+
+      - name: Resolve deploy inputs
+        id: deploy-inputs
+        shell: bash
+        run: |
+          socialpredict_ref="${{ github.event.inputs.socialpredict_ref }}"
+          tls_mode="${{ github.event.inputs.tls_mode }}"
+          domain_or_ip="${{ github.event.inputs.domain_or_ip }}"
+
+          if [ -z "$socialpredict_ref" ]; then
+            socialpredict_ref="${{ github.event.client_payload.socialpredict_ref }}"
+          fi
+          if [ -z "$socialpredict_ref" ]; then
+            socialpredict_ref="main"
+          fi
+
+          if [ -z "$tls_mode" ]; then
+            tls_mode="${{ github.event.client_payload.tls_mode }}"
+          fi
+          if [ -z "$tls_mode" ]; then
+            tls_mode="http"
+          fi
+
+          if [ -z "$domain_or_ip" ]; then
+            domain_or_ip="${{ github.event.client_payload.domain_or_ip }}"
+          fi
+          if [ -z "$domain_or_ip" ]; then
+            domain_or_ip="${{ secrets.LOADTEST_DOMAIN_OR_IP }}"
+          fi
+          if [ -z "$domain_or_ip" ]; then
+            domain_or_ip="${{ secrets.LOADTEST_HOST }}"
+          fi
+
+          echo "socialpredict_ref=$socialpredict_ref" >> "$GITHUB_OUTPUT"
+          echo "tls_mode=$tls_mode" >> "$GITHUB_OUTPUT"
+          echo "domain_or_ip=$domain_or_ip" >> "$GITHUB_OUTPUT"
+
+      - name: Run Ansible Playbook
+        env:
+          LOADTEST_USER: ${{ secrets.LOADTEST_USER }}
+          ANSIBLE_HOST_KEY_CHECKING: False
+        run: |
+          ansible-playbook -i inventory/loadtest.yml playbooks/deploy_loadtest.yml --private-key private_key.pem -u '${{ secrets.LOADTEST_USER }}' --extra-vars "LOADTEST_HOST='${{ secrets.LOADTEST_HOST }}' LOADTEST_PORT='${{ secrets.LOADTEST_PORT }}' LOADTEST_DOMAIN_OR_IP='${{ steps.deploy-inputs.outputs.domain_or_ip }}' LOADTEST_EMAIL='${{ secrets.LOADTEST_EMAIL }}' LOADTEST_TLS_MODE='${{ steps.deploy-inputs.outputs.tls_mode }}' LOADTEST_RATE_LIMIT_ENV_FILE='${{ secrets.LOADTEST_RATE_LIMIT_ENV_FILE }}' LOADTEST_RATE_LIMIT_PROFILE='${{ secrets.LOADTEST_RATE_LIMIT_PROFILE }}' LOADTEST_SOCIALPREDICT_VERSION='${{ steps.deploy-inputs.outputs.socialpredict_ref }}' ansible_become_pass='${{ secrets.LOADTEST_PASSWORD }}'"
