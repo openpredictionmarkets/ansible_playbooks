@@ -1,0 +1,165 @@
+- name: Deploy SocialPredict To Temporary Load-Test Host
+  hosts: digital_ocean
+  gather_facts: false
+  become: true
+  vars:
+    loadtest_domain_or_ip: "{{ LOADTEST_DOMAIN_OR_IP | default(LOADTEST_HOST, true) }}"
+    loadtest_tls_mode: "{{ LOADTEST_TLS_MODE | default('http', true) }}"
+    loadtest_rate_limit_env_file: "{{ LOADTEST_RATE_LIMIT_ENV_FILE | default('', true) }}"
+    loadtest_rate_limit_fallback_profile: "{{ LOADTEST_RATE_LIMIT_PROFILE | default('loadtest', true) }}"
+    loadtest_socialpredict_version: "{{ LOADTEST_SOCIALPREDICT_VERSION | default('main', true) }}"
+
+  tasks:
+    - name: Validate load-test TLS mode
+      ansible.builtin.assert:
+        that:
+          - loadtest_tls_mode in ['http', 'https']
+        fail_msg: "LOADTEST_TLS_MODE must be http or https. Use http for raw-IP temporary hosts."
+
+    - name: Require email when using HTTPS mode
+      ansible.builtin.assert:
+        that:
+          - LOADTEST_EMAIL is defined
+          - LOADTEST_EMAIL | length > 0
+        fail_msg: "LOADTEST_EMAIL is required when LOADTEST_TLS_MODE=https."
+      when: loadtest_tls_mode == 'https'
+
+    - name: Check if .env file exists
+      ansible.builtin.stat:
+        path: /opt/socialpredict/.env
+      register: env_file
+
+    - name: Stop old containers
+      ansible.builtin.command:
+        cmd: /usr/bin/docker compose --env-file /opt/socialpredict/.env --file /opt/socialpredict/scripts/docker-compose-prod.yaml down -v
+      register: stop_output
+      changed_when: stop_output.rc == 0
+      failed_when: false
+      when: env_file.stat.exists
+
+    - name: Pull code from SocialPredict repository
+      ansible.builtin.git:
+        repo: 'https://github.com/openpredictionmarkets/socialpredict'
+        dest: /opt/socialpredict
+        single_branch: true
+        version: "{{ loadtest_socialpredict_version }}"
+        force: true
+
+    - name: Initialize application for temporary load-test host
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          if [ -n {{ loadtest_rate_limit_env_file | quote }} ] && [ -f {{ loadtest_rate_limit_env_file | quote }} ]; then
+            set -a
+            . {{ loadtest_rate_limit_env_file | quote }}
+            set +a
+          else
+            export RATE_LIMIT_PROFILE={{ loadtest_rate_limit_fallback_profile | quote }}
+          fi
+
+          install_args=(
+            -e production
+            -d {{ loadtest_domain_or_ip | quote }}
+            -r "${RATE_LIMIT_PROFILE:-{{ loadtest_rate_limit_fallback_profile }}}"
+            --tls-mode {{ loadtest_tls_mode | quote }}
+          )
+
+          if [ {{ loadtest_tls_mode | quote }} = "https" ]; then
+            install_args+=( -m {{ LOADTEST_EMAIL | default('', true) | quote }} )
+          fi
+
+          /opt/socialpredict/SocialPredict install "${install_args[@]}"
+        executable: /bin/bash
+      register: init_app
+      async: 3600
+      poll: 15
+      changed_when: init_app.rc == 0
+
+    - name: Build load-test frontend image
+      ansible.builtin.command:
+        cmd: /usr/bin/docker build --no-cache -t socialpredict-loadtest-frontend -f /opt/socialpredict/docker/frontend/Dockerfile /opt/socialpredict/
+      register: frontend_output
+      async: 3600
+      poll: 15
+      failed_when: frontend_output.rc != 0
+      changed_when: frontend_output.rc == 0
+
+    - name: Build load-test backend image
+      ansible.builtin.command:
+        cmd: /usr/bin/docker build --no-cache -t socialpredict-loadtest-backend -f /opt/socialpredict/docker/backend/Dockerfile /opt/socialpredict/
+      register: backend_output
+      async: 3600
+      poll: 15
+      failed_when: backend_output.rc != 0
+      changed_when: backend_output.rc == 0
+
+    - name: Replace frontend image name in env
+      ansible.builtin.lineinfile:
+        path: /opt/socialpredict/.env
+        regexp: '^FRONTEND_IMAGE_NAME='
+        line: FRONTEND_IMAGE_NAME='socialpredict-loadtest-frontend'
+
+    - name: Replace backend image name in env
+      ansible.builtin.lineinfile:
+        path: /opt/socialpredict/.env
+        regexp: '^BACKEND_IMAGE_NAME='
+        line: BACKEND_IMAGE_NAME='socialpredict-loadtest-backend'
+
+    - name: Relax DB TLS requirement for packaged local database
+      ansible.builtin.lineinfile:
+        path: /opt/socialpredict/.env
+        regexp: '^DB_REQUIRE_TLS='
+        line: DB_REQUIRE_TLS=false
+
+    - name: Start new containers
+      block:
+        - name: Run SocialPredict up
+          ansible.builtin.command:
+            cmd: /opt/socialpredict/SocialPredict up
+          register: start_output
+          async: 1800
+          poll: 15
+          changed_when: start_output.rc == 0
+      rescue:
+        - name: Capture startup-writer logs
+          ansible.builtin.command:
+            cmd: /usr/bin/docker logs --tail 200 socialpredict-backend-container-startup-writer
+          register: startup_writer_logs
+          changed_when: false
+          failed_when: false
+
+        - name: Show startup-writer logs
+          ansible.builtin.debug:
+            var: startup_writer_logs.stdout_lines
+
+        - name: Wait for startup-writer to recover
+          ansible.builtin.command:
+            cmd: >-
+              /bin/bash -lc
+              'docker inspect socialpredict-backend-container-startup-writer
+              | grep -q "\"Status\": \"healthy\""'
+          register: startup_writer_wait
+          changed_when: false
+          retries: 24
+          delay: 5
+          until: startup_writer_wait.rc == 0
+
+        - name: Retry SocialPredict up after startup-writer recovery
+          ansible.builtin.command:
+            cmd: /opt/socialpredict/SocialPredict up
+          register: retry_start_output
+          async: 1800
+          poll: 15
+          changed_when: retry_start_output.rc == 0
+
+    - name: Cleanup unused Docker artifacts
+      ansible.builtin.command:
+        cmd: >-
+          /bin/bash -lc
+          'if /opt/socialpredict/SocialPredict --help | grep -q "cleanup"; then
+            /opt/socialpredict/SocialPredict cleanup docker;
+          else
+            echo "SocialPredict cleanup command is not available; skipping Docker cleanup.";
+          fi'
+      register: docker_cleanup
+      changed_when: docker_cleanup.rc == 0

@@ -1,0 +1,6 @@
+webservers:
+  hosts:
+    digital_ocean:
+      ansible_port: "{{ LOADTEST_PORT }}"
+      ansible_host: "{{ LOADTEST_HOST }}"
+      ansible_python_interpreter: auto_silent
