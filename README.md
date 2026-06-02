@@ -31,6 +31,41 @@ falls back to `STAGING_RATE_LIMIT_PROFILE` or `PRODUCTION_RATE_LIMIT_PROFILE`.
 This keeps staging ready for temporary single-source load-test measurement while
 keeping production/model-office conservative on a per-client basis by default.
 
+## Container Image Deploys
+
+The deploy playbooks pull packaged SocialPredict images from GitHub Container
+Registry instead of building backend/frontend images on the Droplet. This keeps
+deploys faster and avoids spending host CPU, RAM, and disk on Go/frontend build
+work.
+
+Default images:
+
+```text
+ghcr.io/openpredictionmarkets/socialpredict-backend:latest
+ghcr.io/openpredictionmarkets/socialpredict-frontend:latest
+```
+
+Optional GitHub secrets can override the tag or image repository per
+environment:
+
+```text
+STAGING_IMAGE_TAG
+STAGING_BACKEND_IMAGE_NAME
+STAGING_FRONTEND_IMAGE_NAME
+PRODUCTION_IMAGE_TAG
+PRODUCTION_BACKEND_IMAGE_NAME
+PRODUCTION_FRONTEND_IMAGE_NAME
+LOADTEST_IMAGE_TAG
+LOADTEST_BACKEND_IMAGE_NAME
+LOADTEST_FRONTEND_IMAGE_NAME
+```
+
+Important: the SocialPredict repository must publish the desired GHCR images
+before these playbooks run. If staging is deployed from every merge to `main`,
+the SocialPredict image publishing workflow must also publish a fresh `latest`
+or environment-specific tag for that merge. Otherwise staging can deploy stale
+registry images even though `/opt/socialpredict` has the latest source checkout.
+
 ## Temporary Load-Test Deploys
 
 The `Deploy to Temporary Load-Test Host with Ansible` workflow deploys

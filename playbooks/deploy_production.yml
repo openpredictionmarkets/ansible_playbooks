@@ -6,6 +6,11 @@
     db_pass: "{{ lookup('password', '/dev/null length=20 chars=ascii_letters') }}"
     production_rate_limit_env_file: "{{ PRODUCTION_RATE_LIMIT_ENV_FILE | default('/opt/socialpredict/deploy/env/.env.mo', true) }}"
     production_rate_limit_fallback_profile: "{{ PRODUCTION_RATE_LIMIT_PROFILE | default('secure-default', true) }}"
+    production_image_tag: "{{ PRODUCTION_IMAGE_TAG | default('latest', true) }}"
+    production_backend_image_name: "{{ PRODUCTION_BACKEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-backend', true) }}"
+    production_frontend_image_name: "{{ PRODUCTION_FRONTEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-frontend', true) }}"
+    production_backend_image: "{{ production_backend_image_name }}:{{ production_image_tag }}"
+    production_frontend_image: "{{ production_frontend_image_name }}:{{ production_image_tag }}"
 
   tasks:
     - name: Check if .env file exists
@@ -63,6 +68,32 @@
       async: 3600
       poll: 15
       changed_when: init_app.rc == 0
+
+    - name: Pull frontend image from GHCR
+      community.docker.docker_image:
+        name: "{{ production_frontend_image_name }}"
+        tag: "{{ production_image_tag }}"
+        source: pull
+        force_source: true
+
+    - name: Pull backend image from GHCR
+      community.docker.docker_image:
+        name: "{{ production_backend_image_name }}"
+        tag: "{{ production_image_tag }}"
+        source: pull
+        force_source: true
+
+    - name: Replace Frontend Image Name in Env
+      ansible.builtin.lineinfile:
+        path: /opt/socialpredict/.env
+        regexp: '^FRONTEND_IMAGE_NAME='
+        line: "FRONTEND_IMAGE_NAME={{ production_frontend_image | quote }}"
+
+    - name: Replace Backend Image Name in Env
+      ansible.builtin.lineinfile:
+        path: /opt/socialpredict/.env
+        regexp: '^BACKEND_IMAGE_NAME='
+        line: "BACKEND_IMAGE_NAME={{ production_backend_image | quote }}"
 
     - name: Relax DB TLS requirement for local production database
       ansible.builtin.lineinfile:
