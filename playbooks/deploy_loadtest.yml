@@ -8,6 +8,11 @@
     loadtest_rate_limit_env_file: "{{ LOADTEST_RATE_LIMIT_ENV_FILE | default('', true) }}"
     loadtest_rate_limit_fallback_profile: "{{ LOADTEST_RATE_LIMIT_PROFILE | default('loadtest', true) }}"
     loadtest_socialpredict_version: "{{ LOADTEST_SOCIALPREDICT_VERSION | default('main', true) }}"
+    loadtest_image_tag: "{{ LOADTEST_IMAGE_TAG | default('latest', true) }}"
+    loadtest_backend_image_name: "{{ LOADTEST_BACKEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-backend', true) }}"
+    loadtest_frontend_image_name: "{{ LOADTEST_FRONTEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-frontend', true) }}"
+    loadtest_backend_image: "{{ loadtest_backend_image_name }}:{{ loadtest_image_tag }}"
+    loadtest_frontend_image: "{{ loadtest_frontend_image_name }}:{{ loadtest_image_tag }}"
 
   tasks:
     - name: Validate load-test TLS mode
@@ -75,35 +80,31 @@
       poll: 15
       changed_when: init_app.rc == 0
 
-    - name: Build load-test frontend image
-      ansible.builtin.command:
-        cmd: /usr/bin/docker build --no-cache -t socialpredict-loadtest-frontend -f /opt/socialpredict/docker/frontend/Dockerfile /opt/socialpredict/
-      register: frontend_output
-      async: 3600
-      poll: 15
-      failed_when: frontend_output.rc != 0
-      changed_when: frontend_output.rc == 0
+    - name: Pull load-test frontend image from GHCR
+      community.docker.docker_image:
+        name: "{{ loadtest_frontend_image_name }}"
+        tag: "{{ loadtest_image_tag }}"
+        source: pull
+        force_source: true
 
-    - name: Build load-test backend image
-      ansible.builtin.command:
-        cmd: /usr/bin/docker build --no-cache -t socialpredict-loadtest-backend -f /opt/socialpredict/docker/backend/Dockerfile /opt/socialpredict/
-      register: backend_output
-      async: 3600
-      poll: 15
-      failed_when: backend_output.rc != 0
-      changed_when: backend_output.rc == 0
+    - name: Pull load-test backend image from GHCR
+      community.docker.docker_image:
+        name: "{{ loadtest_backend_image_name }}"
+        tag: "{{ loadtest_image_tag }}"
+        source: pull
+        force_source: true
 
     - name: Replace frontend image name in env
       ansible.builtin.lineinfile:
         path: /opt/socialpredict/.env
         regexp: '^FRONTEND_IMAGE_NAME='
-        line: FRONTEND_IMAGE_NAME='socialpredict-loadtest-frontend'
+        line: "FRONTEND_IMAGE_NAME={{ loadtest_frontend_image | quote }}"
 
     - name: Replace backend image name in env
       ansible.builtin.lineinfile:
         path: /opt/socialpredict/.env
         regexp: '^BACKEND_IMAGE_NAME='
-        line: BACKEND_IMAGE_NAME='socialpredict-loadtest-backend'
+        line: "BACKEND_IMAGE_NAME={{ loadtest_backend_image | quote }}"
 
     - name: Relax DB TLS requirement for packaged local database
       ansible.builtin.lineinfile:
