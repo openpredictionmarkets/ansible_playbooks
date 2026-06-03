@@ -1,0 +1,32 @@
+---
+- name: Check Docker Compose availability
+  ansible.builtin.command:
+    cmd: /usr/bin/docker compose version
+  register: docker_compose_check
+  changed_when: false
+  failed_when: false
+
+- name: Bootstrap Docker Compose when missing
+  when: docker_compose_check.rc != 0
+  block:
+    - name: Install Docker and Docker Compose packages
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - docker-compose-v2
+          - docker.io
+          - git
+        state: present
+        update_cache: true
+
+    - name: Ensure Docker service is enabled and running
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Verify Docker Compose after bootstrap
+      ansible.builtin.command:
+        cmd: /usr/bin/docker compose version
+      changed_when: false
