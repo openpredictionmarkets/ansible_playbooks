@@ -13,6 +13,9 @@
     staging_frontend_image: "{{ staging_frontend_image_name }}:{{ staging_image_tag }}"
 
   tasks:
+    - name: Ensure Docker Compose is available
+      ansible.builtin.import_tasks: tasks/ensure_docker_compose.yml
+
     - name: Check if .env file exists
       ansible.builtin.stat:
         path: /opt/socialpredict/.env

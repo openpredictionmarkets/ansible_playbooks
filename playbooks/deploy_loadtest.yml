@@ -15,6 +15,9 @@
     loadtest_frontend_image: "{{ loadtest_frontend_image_name }}:{{ loadtest_image_tag }}"
 
   tasks:
+    - name: Ensure Docker Compose is available
+      ansible.builtin.import_tasks: tasks/ensure_docker_compose.yml
+
     - name: Validate load-test TLS mode
       ansible.builtin.assert:
         that:
