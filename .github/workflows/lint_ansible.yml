@@ -4,11 +4,29 @@ on:
   push:
     paths:
       - 'playbooks/**'
+      - 'scripts/validate_staging_candidate.py'
+      - 'tests/test_staging_candidate.py'
+      - '.github/workflows/deploy_staging.yml'
+      - '.github/workflows/lint_ansible.yml'
   pull_request:
     paths:
       - 'playbooks/**'
+      - 'scripts/validate_staging_candidate.py'
+      - 'tests/test_staging_candidate.py'
+      - '.github/workflows/deploy_staging.yml'
+      - '.github/workflows/lint_ansible.yml'
+
+permissions:
+  contents: read
 
 jobs:
+  staging-candidate-tests:
+    name: Staging candidate contract tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m unittest discover -s tests -p test_staging_candidate.py
+
   ansible-lint:
     name: Ansible Lint
     runs-on: ubuntu-24.04

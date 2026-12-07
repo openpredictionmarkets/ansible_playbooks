@@ -2,17 +2,41 @@ name: Deploy to Staging with Ansible
 
 on:
   workflow_dispatch:
+    inputs:
+      app_revision:
+        description: Full SocialPredict source commit SHA for a pinned candidate
+        type: string
+        required: false
+      frontend_image:
+        description: Scanned frontend GHCR image reference including sha256 digest
+        type: string
+        required: false
+      backend_image:
+        description: Scanned backend GHCR image reference including sha256 digest
+        type: string
+        required: false
   repository_dispatch:
     types: [deploy-to-staging]
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
     name: Deploy Ansible Playbook
     runs-on: ubuntu-24.04
     environment: production
+    env:
+      STAGING_APP_REVISION: ${{ inputs.app_revision || github.event.client_payload.app_revision }}
+      STAGING_FRONTEND_IMAGE: ${{ inputs.frontend_image || github.event.client_payload.frontend_image }}
+      STAGING_BACKEND_IMAGE: ${{ inputs.backend_image || github.event.client_payload.backend_image }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+
+      - name: Validate staging candidate before accessing the host
+        run: python3 scripts/validate_staging_candidate.py
+
       - name: Set up SSH
         run: |
           echo "${{ secrets.STAGING_PRIVATE_KEY }}" > private_key.pem
