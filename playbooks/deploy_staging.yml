@@ -9,8 +9,16 @@
     staging_image_tag: "{{ STAGING_IMAGE_TAG | default('latest', true) }}"
     staging_backend_image_name: "{{ STAGING_BACKEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-backend', true) }}"
     staging_frontend_image_name: "{{ STAGING_FRONTEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-frontend', true) }}"
-    staging_backend_image: "{{ staging_backend_image_name }}:{{ staging_image_tag }}"
-    staging_frontend_image: "{{ staging_frontend_image_name }}:{{ staging_image_tag }}"
+    staging_app_revision: "{{ lookup('ansible.builtin.env', 'STAGING_APP_REVISION') | default('main', true) }}"
+    staging_backend_image: >-
+      {{ lookup('ansible.builtin.env', 'STAGING_BACKEND_IMAGE') |
+         default(staging_backend_image_name ~ ':' ~ staging_image_tag, true) }}
+    staging_frontend_image: >-
+      {{ lookup('ansible.builtin.env', 'STAGING_FRONTEND_IMAGE') |
+         default(staging_frontend_image_name ~ ':' ~ staging_image_tag, true) }}
+    staging_expected_images:
+      frontend: "{{ staging_frontend_image }}"
+      backend: "{{ staging_backend_image }}"
 
   tasks:
     - name: Ensure Docker Compose is available
@@ -47,12 +55,12 @@
       loop_control:
         label: "{{ item.RepoTags[0] if (item.RepoTags is defined and (item.RepoTags | length) > 0) else item.Id }}"
 
-    - name: Pull code from repository's main branch
+    - name: Pull code for the staging candidate
       ansible.builtin.git:
         repo: 'https://github.com/openpredictionmarkets/socialpredict'
         dest: /opt/socialpredict
         single_branch: true
-        version: main
+        version: "{{ staging_app_revision }}"
 
     - name: Initialize Application
       ansible.builtin.shell:
@@ -73,18 +81,12 @@
       changed_when: init_app.rc == 0
 
     - name: Pull frontend image from GHCR
-      community.docker.docker_image:
-        name: "{{ staging_frontend_image_name }}"
-        tag: "{{ staging_image_tag }}"
-        source: pull
-        force_source: true
+      community.docker.docker_image_pull:
+        name: "{{ staging_frontend_image }}"
 
     - name: Pull backend image from GHCR
-      community.docker.docker_image:
-        name: "{{ staging_backend_image_name }}"
-        tag: "{{ staging_image_tag }}"
-        source: pull
-        force_source: true
+      community.docker.docker_image_pull:
+        name: "{{ staging_backend_image }}"
 
     - name: Replace Frontend Image Name in Env
       ansible.builtin.lineinfile:
@@ -144,6 +146,50 @@
           async: 1800
           poll: 15
           changed_when: retry_start_output.rc == 0
+
+    - name: Find every staging frontend and backend container
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/docker
+          - compose
+          - --env-file
+          - /opt/socialpredict/.env
+          - --file
+          - /opt/socialpredict/scripts/docker-compose-prod.yaml
+          - ps
+          - --all
+          - --quiet
+          - "{{ item }}"
+      loop:
+        - frontend
+        - backend
+      register: staging_service_containers
+      changed_when: false
+
+    - name: Require both staging services to have containers
+      ansible.builtin.assert:
+        that:
+          - item.stdout_lines | length > 0
+      loop: "{{ staging_service_containers.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Inspect every serving staging container
+      community.docker.docker_container_info:
+        name: "{{ item }}"
+      loop: "{{ staging_service_containers.results | map(attribute='stdout_lines') | flatten }}"
+      register: staging_containers
+
+    - name: Verify staging serves the selected candidate images
+      ansible.builtin.assert:
+        that:
+          - item.exists
+          - item.container.State.Running
+          - item.container.Config.Image == staging_expected_images[item.container.Config.Labels['com.docker.compose.service']]
+        success_msg: "Staging source {{ staging_app_revision }} is serving the selected frontend and backend images."
+      loop: "{{ staging_containers.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
     - name: Cleanup unused Docker artifacts
       ansible.builtin.command:

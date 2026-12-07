@@ -60,11 +60,22 @@ LOADTEST_BACKEND_IMAGE_NAME
 LOADTEST_FRONTEND_IMAGE_NAME
 ```
 
-Important: the SocialPredict repository must publish the desired GHCR images
-before these playbooks run. If staging is deployed from every merge to `main`,
-the SocialPredict image publishing workflow must also publish a fresh `latest`
-or environment-specific tag for that merge. Otherwise staging can deploy stale
-registry images even though `/opt/socialpredict` has the latest source checkout.
+Staging repository dispatches carry `app_revision`, `frontend_image`, and
+`backend_image`. The revision must be a full commit SHA and both image references
+must identify the expected SocialPredict repositories using `@sha256:` digests.
+The workflow validates this complete contract before accessing SSH credentials.
+The playbook checks out that source commit, pulls the selected digests, writes
+them into `.env`, and verifies the serving containers use those references.
+
+SocialPredict builds and scans each candidate before publishing its staging tag
+and dispatching these immutable references. Staging does not update production's
+`latest` tag. Merge the Ansible contract changes before enabling the application
+producer; old repository dispatches without a candidate are rejected.
+
+Manual dispatch accepts the same three optional inputs. An all-empty manual
+dispatch preserves the configured image defaults above; partially supplied
+candidate inputs are rejected. Production and load-test image selection remain
+unchanged.
 
 ## Temporary Load-Test Deploys
 
