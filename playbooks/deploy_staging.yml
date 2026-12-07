@@ -10,8 +10,12 @@
     staging_backend_image_name: "{{ STAGING_BACKEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-backend', true) }}"
     staging_frontend_image_name: "{{ STAGING_FRONTEND_IMAGE_NAME | default('ghcr.io/openpredictionmarkets/socialpredict-frontend', true) }}"
     staging_app_revision: "{{ lookup('ansible.builtin.env', 'STAGING_APP_REVISION') | default('main', true) }}"
-    staging_backend_image: "{{ lookup('ansible.builtin.env', 'STAGING_BACKEND_IMAGE') | default(staging_backend_image_name ~ ':' ~ staging_image_tag, true) }}"
-    staging_frontend_image: "{{ lookup('ansible.builtin.env', 'STAGING_FRONTEND_IMAGE') | default(staging_frontend_image_name ~ ':' ~ staging_image_tag, true) }}"
+    staging_backend_image: >-
+      {{ lookup('ansible.builtin.env', 'STAGING_BACKEND_IMAGE') |
+         default(staging_backend_image_name ~ ':' ~ staging_image_tag, true) }}
+    staging_frontend_image: >-
+      {{ lookup('ansible.builtin.env', 'STAGING_FRONTEND_IMAGE') |
+         default(staging_frontend_image_name ~ ':' ~ staging_image_tag, true) }}
     staging_expected_images:
       frontend: "{{ staging_frontend_image }}"
       backend: "{{ staging_backend_image }}"
